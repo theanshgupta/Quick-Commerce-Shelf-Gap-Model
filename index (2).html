@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick-commerce shelf gap model</title>
+<meta name="claude:search" content="An interactive category-management model for snacks on quick-commerce apps (Blinkit, Zepto, Swiggy Instamart). It shows in-stock rates by app and area, revenue at stake from empty shelves, ads running on out-of-stock items, assortment gaps and a ranked fix list. Viewers can change the assumptions or upload their own shelf-audit CSV. Runs on simulated demo data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecedf5);--mute:light-dark(#5c6170,#a3a8ba);--line:light-dark(#e3e5eb,#262a3d);--zone:light-dark(#f3f4f8,#161a2b);--acc:light-dark(#1d2bd8,#7d87ff);--bad:light-dark(#c4302b,#ff7b72);--ok:light-dark(#0a7a3d,#5fd38e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:500;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+section{padding:44px 0;border-top:1px solid var(--line)}
+.note{font-size:13px;color:var(--mute)}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;font-size:16px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--acc);color:#fff;padding:38px 0 34px}
+.hero .note{color:#dfe3ff}
+.tag{display:inline-block;background:#fff;color:#1d2bd8;font-weight:600;font-size:13px;padding:3px 10px;border-radius:99px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:2px;margin-top:26px;background:rgba(255,255,255,.25)}
+.kpi{background:var(--acc);padding:14px 20px 8px 22px}.kpi:first-child{padding-left:0}@media(max-width:600px){.kpi{padding-left:0}}
+.kpi b{display:block;font:600 clamp(28px,4vw,40px)/1.1 Spectral,serif}
+.kpi span{font-size:14px;color:#e6e9ff}
+.lede{max-width:70ch;font-size:17px;color:#eef0ff;margin:0}
+</style>
+<header class="hero"><div class="wrap">
+  <span class="tag">Simulated demo data · model ready for real data</span>
+  <h1 id="headline">Working out where snacks lose sales to empty quick-commerce shelves…</h1>
+  <p class="lede">An independent category-management model by Ansh Gupta. It audits 40 snack SKUs on Blinkit, Zepto and Swiggy Instamart across 3 Bengaluru areas, puts a rupee value on every empty shelf and wasted ad, and ranks what a category manager should fix first.</p>
+  <div class="kpis" id="kpis"></div>
+  <p class="note" id="kpinote"></p>
+</div></header>
+
+<style>
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 16px;padding:12px 0;align-items:end}
+.ctrl label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
+.ctrl select,.ctrl input{min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.ctrl input{width:7.5em}
+.links{display:flex;gap:16px;overflow-x:auto;padding:0 0 10px;font-size:14px;white-space:nowrap}
+.links a{flex:none;color:var(--acc);text-decoration:none;font-weight:500}
+@media(max-width:900px){.bar{position:static}}
+</style>
+<div class="bar"><div class="wrap">
+  <div class="ctrl">
+    <label>App<select id="fPlat"></select></label>
+    <label>Area<select id="fArea"></select></label>
+    <label>Sub-category<select id="fSub"></select></label>
+    <label>Lost-sale rate %<input id="aLost" type="number" min="0" max="100" step="5" value="60"></label>
+    <label>Ad spend ₹/SKU/store/day<input id="aAd" type="number" min="0" step="50" value="300"></label>
+    <label>Dark stores to scale to<input id="aStores" type="number" min="1" step="1" value="1"></label>
+  </div>
+  <nav class="links scroll"><a href="#problem">Problem</a><a href="#where">Where</a><a href="#brands">Brands</a><a href="#fixes">Fix list</a><a href="#ads">Ads</a><a href="#gaps">Gaps</a><a href="#price">Price</a><a href="#method">Method</a><a href="#own-data">Use your data</a></nav>
+</div></div>
+
+<main class="wrap">
+
+<style>.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:28px}.two p{margin:.3em 0 .9em;max-width:68ch}</style>
+<section id="problem">
+  <h2>The problem a quick-commerce category manager has today</h2>
+  <div class="two">
+    <div>
+      <p>Quick commerce has moved from a race on delivery time to a race on availability. Each dark store holds its own stock, so a SKU can be on the shelf in Koramangala and empty in Whitefield at the same moment. Published benchmarks put average in-stock rates at about 94% on Blinkit and about 82–84% on Zepto and Instamart.</p>
+      <p>Each empty shelf costs a sale, and often the shopper too. Platforms can keep serving sponsored ads for items a local dark store has run out of, so brand ad money goes on listings nobody can buy.</p>
+    </div>
+    <div>
+      <p><b>The question this model answers:</b> in snacks, where are we losing sales on quick commerce, how much is it worth, and what should be fixed first?</p>
+      <p><b>Who it is for:</b> a category or key-account manager on the brand side, or a category manager on the platform side. Either can plug in their own audit or stock data.</p>
+      <p><b>What it gives back:</b> a rupee value on every gap, and one ranked list of fixes: restock, add a replenishment run, pause ads while out of stock, list a missing SKU, or check price parity.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.heat td.c{text-align:center;font-weight:600;font-variant-numeric:tabular-nums;border:2px solid var(--bg)}
+.rows{display:grid;gap:10px;margin-top:8px}
+.row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px}
+.track{background:var(--zone);border-radius:4px;height:22px;position:relative}
+.fill{height:100%;border-radius:0 4px 4px 0;background:var(--acc)}
+.fill.alt{background:var(--mute);opacity:.55}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+</style>
+<section id="where">
+  <h2 id="whereH">Where the shelf is empty</h2>
+  <p class="note">In-stock rate among listed SKUs, by app and area. Darker red means more empty shelves.</p>
+  <div class="scroll"><table class="heat" id="heat"></table></div>
+  <h3 style="margin-top:28px;font-size:17px">Simulated audit vs published benchmark</h3>
+  <div class="rows" id="bench"></div>
+  <p class="note">Blue: this audit (simulated). Grey: Bernstein, Oct 2026, average in-stock rate. The demo data is tuned to the benchmark so the model behaves realistically.</p>
+</section>
+
+<section id="brands">
+  <h2 id="brandH">Revenue at stake by brand</h2>
+  <p class="note">₹ lost per day to out-of-stocks = daily demand × share of checks out of stock × selling price × lost-sale rate.</p>
+  <div class="rows" id="brandRows"></div>
+</section>
+
+<style>.act{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--zone);white-space:nowrap}.act.r{color:var(--bad)}.act.b{color:var(--acc)}</style>
+<section id="fixes">
+  <h2 id="fixH">Fix these first</h2>
+  <p class="note">Top 15 actions, ranked by rupees at stake per day. Each row is one SKU in one app and area.</p>
+  <div><table class="stack" id="fixT"></table></div>
+</section>
+
+<section id="ads">
+  <h2 id="adH">Ads running on empty shelves</h2>
+  <p class="note">Checks where a listing carried an "Ad" or "Sponsored" tag while out of stock. Daily waste = share of checks sponsored and out of stock × ad spend per SKU per store per day.</p>
+  <div><table class="stack" id="adT"></table></div>
+</section>
+
+<section id="gaps">
+  <h2 id="gapH">Assortment gaps</h2>
+  <p class="note">SKUs that one app carries and another doesn't list at all. Opportunity = average demand where it is listed × selling price × 50% capture.</p>
+  <div><table class="stack" id="gapT"></table></div>
+</section>
+
+<section id="price">
+  <h2>Price and discount depth</h2>
+  <p class="note">Average discount off MRP by app and sub-category, and SKUs priced 8% or more above the cheapest app.</p>
+  <div class="scroll"><table id="discT"></table></div>
+  <h3 style="margin-top:24px;font-size:17px">Price parity flags</h3>
+  <div><table class="stack" id="parT"></table></div>
+</section>
+
+<style>.f{background:var(--zone);padding:14px 16px;border-radius:8px;font-size:14px}.f code{font-size:13px}</style>
+<section id="method">
+  <h2>Method, assumptions and limits</h2>
+  <div class="two">
+    <div>
+      <p><b>Data design.</b> 40 snack SKUs in 4 sub-categories (chips, namkeen, biscuits, better-for-you), checked on 3 apps in 3 Bengaluru areas, in 4 rounds (2 days, morning and evening). That makes 1,440 checks. Each check records whether the SKU is listed and in stock, MRP, selling price, sponsored tag, search rank and delivery ETA.</p>
+      <p><b>This copy runs on simulated data.</b> In-stock rates are tuned to published benchmarks, MRPs are indicative public prices, and daily demand per dark store is an assumption. A few patterns are planted for the model to find, such as a namkeen replenishment gap in one area. The findings show how the model works. They are not market facts.</p>
+      <p><b>Limits.</b> A snapshot shows how often a shelf is empty, not why. Demand per store is an estimate until a brand or platform supplies sell-through data. Not every lost sale is lost to the brand, so tune the lost-sale rate.</p>
+    </div>
+    <div class="f">
+      <p><b>Formulas</b></p>
+      <p>OOS share = out-of-stock checks ÷ checks where listed</p>
+      <p>₹ at stake per day = daily units × OOS share × avg selling price × lost-sale rate × stores scale</p>
+      <p>Ad waste per day = (sponsored and OOS checks ÷ checks) × ad spend × stores scale</p>
+      <p>Gap opportunity per day = avg daily units where listed × avg selling price × 50%</p>
+      <p><b>Action rules</b>: not listed → list it · sponsored while OOS → pause ads and restock · OOS ≥ 50% → raise safety stock · OOS only in evenings → add an evening top-up · 25–49% → raise reorder point</p>
+    </div>
+  </div>
+</section>
+
+<style>.up{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0}.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}.btn.o{background:transparent;color:var(--acc)}textarea{width:100%;min-height:120px;font:13px/1.4 ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}</style>
+<section id="own-data">
+  <h2>Run it on your own data</h2>
+  <p style="max-width:70ch">A brand or platform team already has this data in its availability reports. Export it in the template's columns, then upload or paste it. Everything is calculated in your browser and nothing is sent anywhere.</p>
+  <div class="up">
+    <label class="btn" for="file">Upload CSV</label><input id="file" type="file" accept=".csv,text/csv" hidden>
+    <a class="btn o" href="data/template_blank.csv">Blank template</a>
+    <a class="btn o" href="data/simulated_shelf_audit.csv">Demo data CSV</a>
+    <button class="btn o" id="reset" type="button">Back to demo data</button>
+  </div>
+  <p class="note" id="status">Loading demo data…</p>
+  <details><summary>Paste CSV instead</summary>
+    <p class="note">Columns: sku_id, brand, product, sub_category, pack, platform, area, date, slot, listed, in_stock, mrp, selling_price, discount_pct, sponsored, search_rank, eta_min, daily_units_est</p>
+    <textarea id="paste" aria-label="Paste CSV data"></textarea>
+    <button class="btn" id="usePaste" type="button" style="margin-top:8px">Use pasted data</button>
+  </details>
+</section>
+
+<section>
+  <p class="note">Independent study for portfolio purposes. Not done for, or endorsed by, any platform or brand. Brand names are used only to describe products. Benchmark: Bernstein in-stock study (Oct 2026), as reported by Business Today. Background on ads served on out-of-stock items: exchange4media, Social Samosa.</p>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const pct=n=>isFinite(n)?(n*100).toFixed(1)+'%':'–';
+const BENCH={'Blinkit':.944,'Zepto':.825,'Swiggy Instamart':.838};
+let ALL=[],demo=[];
+
+function clean(rows){
+  return rows.filter(r=>r.sku_id).map(r=>({...r,
+    mrp:+r.mrp||0,selling_price:+r.selling_price||0,daily_units_est:+r.daily_units_est||0,
+    listed:String(r.listed).trim().toLowerCase().startsWith('y'),
+    in_stock:String(r.in_stock).trim().toLowerCase().startsWith('y'),
+    sponsored:String(r.sponsored).trim().toLowerCase().startsWith('y'),
+    slot:String(r.slot||'').trim()}));
+}
+function opts(sel,vals){const cur=sel.value;sel.innerHTML=['All',...vals].map(v=>`<option>${esc(v)}</option>`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur}
+function setData(rows,label){
+  ALL=clean(rows);
+  const u=k=>[...new Set(ALL.map(r=>r[k]))].filter(Boolean).sort();
+  opts($('fPlat'),u('platform'));opts($('fArea'),u('area'));opts($('fSub'),u('sub_category'));
+  $('status').textContent=label+' · '+ALL.length.toLocaleString('en-IN')+' checks loaded';
+  render();
+}
+function filtered(){
+  const p=$('fPlat').value,a=$('fArea').value,s=$('fSub').value;
+  return ALL.filter(r=>(p==='All'||r.platform===p)&&(a==='All'||r.area===a)&&(s==='All'||r.sub_category===s));
+}
+function group(rows,keyf){const m=new Map();for(const r of rows){const k=keyf(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)}return m}
+
+function cells(rows){
+  const lost=(+$('aLost').value||0)/100,ad=+$('aAd').value||0,sc=Math.max(1,+$('aStores').value||1);
+  const out=[];
+  for(const [k,rs] of group(rows,r=>r.sku_id+'|'+r.platform+'|'+r.area)){
+    const f=rs[0],L=rs.filter(r=>r.listed);
+    const o={sku:f.sku_id,brand:f.brand,product:f.product,sub:f.sub_category,platform:f.platform,area:f.area,units:f.daily_units_est,listed:L.length>0,checks:rs.length};
+    if(o.listed){
+      const oos=L.filter(r=>!r.in_stock),sp=L.reduce((s,r)=>s+r.selling_price,0)/L.length;
+      o.sp=sp;o.oos=oos.length/L.length;
+      o.eveOnly=oos.length>0&&oos.every(r=>/eve/i.test(r.slot));
+      o.spOOS=L.filter(r=>r.sponsored&&!r.in_stock).length/L.length;
+      o.atStake=o.units*o.oos*sp*lost*sc;
+      o.adWaste=o.spOOS*ad*sc;
+    }else{o.oos=1;o.atStake=0;o.adWaste=0}
+    out.push(o);
+  }
+  // assortment gaps: value from same SKU in same area where listed
+  for(const o of out)if(!o.listed){
+    const peers=out.filter(x=>x.sku===o.sku&&x.listed);
+    if(peers.length){o.gapVal=peers.reduce((s,x)=>s+x.units*x.sp,0)/peers.length*.5*sc;o.peerApps=[...new Set(peers.map(x=>x.platform))]}
+  }
+  for(const o of out){
+    if(!o.listed){o.act=['List this SKU','b'];o.why='Listed on '+(o.peerApps||[]).join(', ')+' but not here';o.value=o.gapVal||0}
+    else if(o.spOOS>0&&o.oos>0){o.act=['Pause ads + restock','r'];o.why=`Out of stock in ${pct(o.oos)} of checks, ad still live`;o.value=o.atStake+o.adWaste}
+    else if(o.oos>=.5){o.act=['Raise safety stock','r'];o.why=`Out of stock in ${pct(o.oos)} of checks`;o.value=o.atStake}
+    else if(o.eveOnly){o.act=['Add evening top-up','b'];o.why='Runs out only in evening checks';o.value=o.atStake}
+    else if(o.oos>=.25){o.act=['Raise reorder point','b'];o.why=`Out of stock in ${pct(o.oos)} of checks`;o.value=o.atStake}
+    else{o.act=['Monitor',''];o.why='Healthy';o.value=o.atStake}
+  }
+  return {out,sc};
+}
+
+function render(){
+  const rows=filtered(),{out,sc}=cells(rows);
+  const L=rows.filter(r=>r.listed),inst=L.filter(r=>r.in_stock).length/L.length;
+  const stake=out.reduce((s,o)=>s+o.atStake,0),adw=out.reduce((s,o)=>s+o.adWaste,0);
+  const gaps=out.filter(o=>!o.listed&&o.gapVal),gapV=gaps.reduce((s,o)=>s+o.gapVal,0),gapN=new Set(gaps.map(o=>o.sku+'|'+o.platform)).size;
+  const stores=new Set(rows.map(r=>r.platform+'|'+r.area)).size*sc;
+  $('headline').textContent=`Empty shelves and idle ads cost these snacks ${inr(stake+adw)} a day across ${stores} dark store${stores>1?'s':''}`;
+  $('kpis').innerHTML=[
+    [pct(inst),'in stock when listed'],
+    [inr(stake),'sales at stake per day'],
+    [inr(adw),'ad spend on empty shelves per day'],
+    [inr(gapV),'per day from '+gapN+' assortment gaps'],
+  ].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  $('kpinote').textContent=`Annualised: ${inr((stake+adw)*365)} at stake, plus ${inr(gapV*365)} in listing gaps. Simulated data; change the assumptions above.`;
+
+  // heatmap
+  const plats=[...new Set(L.map(r=>r.platform))].sort(),areas=[...new Set(L.map(r=>r.area))].sort();
+  const rate=(p,a)=>{const x=L.filter(r=>r.platform===p&&r.area===a);return x.length?x.filter(r=>r.in_stock).length/x.length:NaN};
+  const col=v=>{if(!isFinite(v))return'';const t=Math.max(0,Math.min(1,(0.97-v)/0.27));return`background:color-mix(in srgb,var(--bad) ${Math.round(8+t*72)}%,var(--bg));color:${t>.55?'#fff':'var(--ink)'}`};
+  $('heat').innerHTML=`<thead><tr><th>App</th>${areas.map(a=>`<th style="text-align:center">${esc(a)}</th>`).join('')}</tr></thead><tbody>`+
+    plats.map(p=>`<tr><td>${esc(p)}</td>${areas.map(a=>{const v=rate(p,a);return`<td class="c" style="${col(v)}">${pct(v)}</td>`}).join('')}</tr>`).join('')+'</tbody>';
+  let worst=null;for(const p of plats)for(const a of areas){const v=rate(p,a);if(isFinite(v)&&(!worst||v<worst.v))worst={p,a,v}}
+  $('whereH').textContent=worst?`${worst.p} in ${worst.a} has the emptiest shelf: ${pct(worst.v)} in stock`:'Where the shelf is empty';
+
+  $('bench').innerHTML=plats.map(p=>{const x=L.filter(r=>r.platform===p),v=x.filter(r=>r.in_stock).length/x.length,b=BENCH[p];
+    return`<div class="row"><span>${esc(p)}</span><div style="display:grid;gap:3px"><div class="track"><div class="fill" style="width:${v*100}%"></div></div>${b?`<div class="track" style="height:10px"><div class="fill alt" style="width:${b*100}%"></div></div>`:''}</div><span class="v">${pct(v)}${b?`<br><span class="note">${pct(b)}</span>`:''}</span></div>`}).join('');
+
+  // brands
+  const bm=[...group(out.filter(o=>o.listed),o=>o.brand)].map(([b,os])=>[b,os.reduce((s,o)=>s+o.atStake,0)]).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const bmax=Math.max(1,...bm.map(x=>x[1]));
+  $('brandH').textContent=bm.length?`${bm[0][0]} has the most at stake: ${inr(bm[0][1])} a day`:'Revenue at stake by brand';
+  $('brandRows').innerHTML=bm.map(([b,v])=>`<div class="row"><span>${esc(b)}</span><div class="track"><div class="fill" style="width:${v/bmax*100}%"></div></div><span class="v">${inr(v)}</span></div>`).join('');
+
+  // fix list
+  const fx=out.filter(o=>o.act[0]!=='Monitor'&&o.value>0).sort((a,b)=>b.value-a.value).slice(0,15);
+  $('fixH').textContent=fx.length?`Fix these first: the top ${fx.length} actions are worth ${inr(fx.reduce((s,o)=>s+o.value,0))} a day`:'Fix these first';
+  $('fixT').innerHTML='<thead><tr><th>#</th><th>SKU</th><th>App · area</th><th>Action</th><th>Why</th><th class="n">₹/day</th></tr></thead><tbody>'+
+    fx.map((o,i)=>`<tr><td>${i+1}</td><td>${esc(o.brand+' '+o.product)}</td><td>${esc(o.platform+' · '+o.area)}</td><td><span class="act ${o.act[1]}">${esc(o.act[0])}</span></td><td>${esc(o.why)}</td><td class="n">${inr(o.value)}</td></tr>`).join('')+'</tbody>';
+
+  // ads
+  const ads=out.filter(o=>o.listed&&o.spOOS>0).sort((a,b)=>b.adWaste-a.adWaste);
+  $('adH').textContent=ads.length?`${ads.length} sponsored listings went out of stock, wasting ${inr(adw)} a day`:'No ads ran on empty shelves';
+  $('adT').innerHTML='<thead><tr><th>SKU</th><th>App · area</th><th class="n">Checks sponsored and OOS</th><th class="n">Ad waste ₹/day</th></tr></thead><tbody>'+
+    ads.slice(0,12).map(o=>`<tr><td>${esc(o.brand+' '+o.product)}</td><td>${esc(o.platform+' · '+o.area)}</td><td class="n">${pct(o.spOOS)}</td><td class="n">${inr(o.adWaste)}</td></tr>`).join('')+'</tbody>';
+
+  // gaps (one row per sku x platform)
+  const gm=[...group(gaps,o=>o.sku+'|'+o.platform)].map(([k,os])=>({o:os[0],v:os.reduce((s,x)=>s+x.gapVal,0),n:os.length})).sort((a,b)=>b.v-a.v);
+  $('gapH').textContent=gm.length?`${gm.length} SKU-app gaps, worth ${inr(gapV)} a day if listed`:'Assortment gaps';
+  $('gapT').innerHTML='<thead><tr><th>SKU</th><th>Missing on</th><th>Carried by</th><th class="n">Opportunity ₹/day</th></tr></thead><tbody>'+
+    gm.map(g=>`<tr><td>${esc(g.o.brand+' '+g.o.product)}</td><td>${esc(g.o.platform)} (${g.n} area${g.n>1?'s':''})</td><td>${esc((g.o.peerApps||[]).join(', '))}</td><td class="n">${inr(g.v)}</td></tr>`).join('')+'</tbody>';
+
+  // discount
+  const subs=[...new Set(L.map(r=>r.sub_category))].sort();
+  const dsc=(p,s)=>{const x=L.filter(r=>r.platform===p&&r.sub_category===s&&r.mrp>0);return x.length?x.reduce((t,r)=>t+(r.mrp-r.selling_price)/r.mrp,0)/x.length:NaN};
+  $('discT').innerHTML=`<thead><tr><th>App</th>${subs.map(s=>`<th class="n">${esc(s)}</th>`).join('')}</tr></thead><tbody>`+plats.map(p=>`<tr><td>${esc(p)}</td>${subs.map(s=>`<td class="n">${pct(dsc(p,s))}</td>`).join('')}</tr>`).join('')+'</tbody>';
+  const par=[];
+  for(const [sku,os] of group(out.filter(o=>o.listed),o=>o.sku)){
+    const byP=[...group(os,o=>o.platform)].map(([p,x])=>[p,x.reduce((s,o)=>s+o.sp,0)/x.length]);
+    if(byP.length<2)continue;byP.sort((a,b)=>a[1]-b[1]);
+    const hi=byP[byP.length-1],lo=byP[0];
+    if(hi[1]>=lo[1]*1.08)par.push({o:os[0],hi,lo,gap:hi[1]/lo[1]-1});
+  }
+  par.sort((a,b)=>b.gap-a.gap);
+  $('parT').innerHTML=par.length?'<thead><tr><th>SKU</th><th>Highest</th><th>Cheapest</th><th class="n">Gap</th></tr></thead><tbody>'+
+    par.slice(0,10).map(x=>`<tr><td>${esc(x.o.brand+' '+x.o.product)}</td><td>${esc(x.hi[0])} ${inr(x.hi[1])}</td><td>${esc(x.lo[0])} ${inr(x.lo[1])}</td><td class="n">${pct(x.gap)}</td></tr>`).join('')+'</tbody>':'<tbody><tr><td>No SKU is priced 8% or more above its cheapest app.</td></tr></tbody>';
+}
+
+['fPlat','fArea','fSub','aLost','aAd','aStores'].forEach(id=>$(id).addEventListener('input',render));
+const parse=(text,label)=>{const r=Papa.parse(text.trim(),{header:true,skipEmptyLines:true});if(!r.data.length||!('sku_id' in r.data[0])){$('status').textContent='That file is missing the template columns (sku_id, platform, area, in_stock…).';return}setData(r.data,label)};
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>parse(t,'Your data: '+f.name))});
+$('usePaste').addEventListener('click',()=>parse($('paste').value,'Your pasted data'));
+$('reset').addEventListener('click',()=>setData(demo,'Simulated demo data'));
+fetch('data/simulated_shelf_audit.csv').then(r=>r.text()).then(t=>{demo=Papa.parse(t.trim(),{header:true,skipEmptyLines:true}).data;setData(demo,'Simulated demo data')}).catch(()=>{$('status').textContent='Could not load the demo data file.'});
+}
+</script>
+</body>
+</html>
